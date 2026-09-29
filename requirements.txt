@@ -1,0 +1,4 @@
+# Core pipeline and CLI run on the standard library alone.
+# boto3 is only needed for the S3 storage backend (AWS or LocalStack);
+# the Airflow Docker image installs it via the repo Dockerfile.
+boto3>=1.34,<2
