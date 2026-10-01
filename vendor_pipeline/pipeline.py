@@ -28,3 +28,77 @@ MIN_ROWS_PER_FILE = 100
 # ---------------------------------------------------------------- storage
 
 
+class LocalStorage:
+    """Filesystem-backed storage, keys are relative POSIX paths."""
+
+    name = "local"
+
+    def __init__(self, root: str | Path):
+        self.root = Path(root)
+
+    def _path(self, key: str) -> Path:
+        return self.root / key
+
+    def list_keys(self, prefix: str) -> list[str]:
+        base = self._path(prefix)
+        if not base.exists():
+            return []
+        return sorted(
+            str(p.relative_to(self.root)).replace("\\", "/")
+            for p in base.rglob("*")
+            if p.is_file()
+        )
+
+    def get_bytes(self, key: str) -> bytes:
+        return self._path(key).read_bytes()
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        path = self._path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        if path.exists():
+            path.unlink()
+
+
+class S3Storage:
+    """S3 storage via boto3 (real AWS or LocalStack with an endpoint URL)."""
+
+    name = "s3"
+
+    def __init__(self, bucket: str, region: str = "us-east-1", endpoint_url: str | None = None):
+        import boto3  # lazy: the local backend never needs it
+
+        self.bucket = bucket
+        self.client = boto3.client(
+            "s3", region_name=region, endpoint_url=endpoint_url
+        )
+
+    def list_keys(self, prefix: str) -> list[str]:
+        keys: list[str] = []
+        paginator = self.client.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            keys.extend(obj["Key"] for obj in page.get("Contents", []))
+        return sorted(keys)
+
+    def get_bytes(self, key: str) -> bytes:
+        return self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read()
+
+    def put_bytes(self, key: str, data: bytes) -> None:
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=data)
+
+    def delete(self, key: str) -> None:
+        self.client.delete_object(Bucket=self.bucket, Key=key)
+
+
+def make_storage(kind: str, target: str, endpoint_url: str | None = None, region: str = "us-east-1"):
+    if kind == "s3":
+        return S3Storage(target, region=region, endpoint_url=endpoint_url)
+    return LocalStorage(target)
+
+
+# -------------------------------------------------------------- generation
+
+
