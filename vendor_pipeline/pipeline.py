@@ -102,3 +102,60 @@ def make_storage(kind: str, target: str, endpoint_url: str | None = None, region
 # -------------------------------------------------------------- generation
 
 
+def corruption_plan(seed: int, n_files: int) -> list[str | None]:
+    """Deterministic per-file corruption assignment (None = good file)."""
+    rng = random.Random(seed)
+    return rng.choices(
+        [None, *CORRUPTION_KINDS], weights=[92, 2, 2, 2, 1, 1], k=n_files
+    )
+
+
+def _previous_day(logical_date: str) -> str:
+    return (date.fromisoformat(logical_date) - timedelta(days=1)).isoformat()
+
+
+def generate_partition(
+    storage,
+    logical_date: str,
+    seed: int = 42,
+    n_files: int = 200,
+    rows_per_file: int = 250,
+) -> dict[str, str | None]:
+    """Write one day of synthetic vendor files; return {key: corruption or None}."""
+    rng = random.Random(seed ^ 0x5EED)
+    plan = corruption_plan(seed, n_files)
+    ground_truth: dict[str, str | None] = {}
+    for i, corruption in enumerate(plan):
+        vendor = VENDORS[i % len(VENDORS)]
+        key = f"raw/date={logical_date}/{vendor}_{logical_date}_part{i:03d}.csv"
+        header = list(HEADER)
+        if corruption == "bad_schema":
+            header = ["txn_id", "account_id", "value", "currency", "value_date"]
+        buffer = io.StringIO()
+        writer = csv.writer(buffer)
+        writer.writerow(header)
+        for j in range(rows_per_file):
+            row = [
+                f"txn-{logical_date}-{i:03d}-{j:04d}",
+                f"acct-{rng.randrange(1, 5000):04d}",
+                f"{rng.uniform(1, 9999):.2f}",
+                rng.choice(CURRENCIES),
+                logical_date,
+            ]
+            if corruption == "ragged" and j == 10:
+                row = row[:4]
+            elif corruption == "dup_ids" and j == 10:
+                row[0] = f"txn-{logical_date}-{i:03d}-0000"
+            elif corruption == "stale_date":
+                row[4] = _previous_day(logical_date)
+            elif corruption == "negative_amount" and j < 5:
+                row[2] = "-12.50"
+            writer.writerow(row)
+        storage.put_bytes(key, buffer.getvalue().encode("utf-8"))
+        ground_truth[key] = corruption
+    return ground_truth
+
+
+# -------------------------------------------------------------- validation
+
+
