@@ -159,3 +159,40 @@ def generate_partition(
 # -------------------------------------------------------------- validation
 
 
+def validate_csv(data: bytes, logical_date: str) -> tuple[bool, list[str], list[list[str]]]:
+    """Validate one vendor file. Returns (ok, reasons, data rows)."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False, ["decode_error"], []
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return False, ["empty_file"], []
+    reasons: list[str] = []
+    if rows[0] != HEADER:
+        reasons.append("bad_schema")
+    body = rows[1:]
+    if len(body) < MIN_ROWS_PER_FILE:
+        reasons.append("too_few_rows")
+    seen: set[str] = set()
+    for row in body:
+        if len(row) != len(HEADER):
+            reasons.append("ragged_row")
+            continue
+        txn_id, _account, amount, currency, value_date = row
+        if txn_id in seen:
+            reasons.append("duplicate_txn_id")
+        seen.add(txn_id)
+        try:
+            if float(amount) <= 0:
+                reasons.append("invalid_amount")
+        except ValueError:
+            reasons.append("invalid_amount")
+        if currency not in CURRENCIES:
+            reasons.append("invalid_currency")
+        if value_date != logical_date:
+            reasons.append("stale_or_future_date")
+    reasons = sorted(set(reasons))
+    return not reasons, reasons, body
+
+
