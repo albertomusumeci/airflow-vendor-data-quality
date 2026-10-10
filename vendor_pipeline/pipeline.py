@@ -196,3 +196,29 @@ def validate_csv(data: bytes, logical_date: str) -> tuple[bool, list[str], list[
     return not reasons, reasons, body
 
 
+def evaluate_detection(
+    quarantined_keys: set[str], ground_truth: dict[str, str | None]
+) -> dict[str, float | int]:
+    """Precision/recall of corruption detection against the seeded ground truth."""
+    corrupted = {k for k, kind in ground_truth.items() if kind is not None}
+    tp = len(quarantined_keys & corrupted)
+    fp = len(quarantined_keys - corrupted)
+    fn = len(corrupted - quarantined_keys)
+    precision = tp / (tp + fp) if (tp + fp) else 1.0
+    recall = tp / (tp + fn) if (tp + fn) else 1.0
+    return {
+        "tp": tp,
+        "fp": fp,
+        "fn": fn,
+        "precision": round(precision, 4),
+        "recall": round(recall, 4),
+    }
+
+
+# ---------------------------------------------------------------- ingestion
+
+
+def _sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
