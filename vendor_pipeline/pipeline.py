@@ -222,3 +222,79 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def run_ingestion(
+    storage,
+    logical_date: str,
+    seed: int = 42,
+    n_files: int = 200,
+    rows_per_file: int = 250,
+) -> dict:
+    """Generate (if absent), validate, quarantine, publish curated, manifest.
+
+    Idempotent per partition: rerunning reads the same raw files and
+    rewrites the same curated output (sorted rows, stable hashes).
+    """
+    started = time.perf_counter()
+    prefix = f"raw/date={logical_date}/"
+    keys = storage.list_keys(prefix)
+    generated = False
+    if not keys:
+        generate_partition(storage, logical_date, seed, n_files, rows_per_file)
+        keys = storage.list_keys(prefix)
+        generated = True
+
+    curated_by_txn: dict[str, list[str]] = {}
+    quarantine: list[dict] = []
+    rows_total = 0
+    for key in keys:
+        data = storage.get_bytes(key)
+        ok, reasons, body = validate_csv(data, logical_date)
+        rows_total += len(body)
+        if not ok:
+            quarantine_key = f"quarantine/date={logical_date}/{key.rsplit('/', 1)[-1]}"
+            storage.put_bytes(quarantine_key, data)
+            quarantine.append(
+                {"key": key, "quarantine_key": quarantine_key, "reasons": reasons, "sha256": _sha256(data)}
+            )
+            continue
+        for row in body:
+            curated_by_txn.setdefault(row[0], row)
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(HEADER)
+    for txn_id in sorted(curated_by_txn):
+        writer.writerow(curated_by_txn[txn_id])
+    curated_bytes = buffer.getvalue().encode("utf-8")
+    curated_key = f"curated/date={logical_date}/records.csv"
+    storage.put_bytes(curated_key, curated_bytes)
+
+    quarantined_rows = sum(
+        len(validate_csv(storage.get_bytes(q["key"]), logical_date)[2])
+        for q in quarantine
+    )
+    run_id = str(uuid.uuid4())
+    manifest = {
+        "run_id": run_id,
+        "logical_date": logical_date,
+        "seed": seed,
+        "generated": generated,
+        "storage": storage.name,
+        "files_total": len(keys),
+        "files_curated": len(keys) - len(quarantine),
+        "files_quarantined": len(quarantine),
+        "rows_total": rows_total,
+        "rows_curated": len(curated_by_txn),
+        # Cross-file collisions dropped by the global txn_id dedupe.
+        "duplicates_dropped": rows_total - quarantined_rows - len(curated_by_txn),
+        "quarantine": quarantine,
+        "curated_key": curated_key,
+        "curated_sha256": _sha256(curated_bytes),
+        "duration_seconds": round(time.perf_counter() - started, 3),
+    }
+    manifest_bytes = json.dumps(manifest, indent=2, sort_keys=True).encode("utf-8")
+    storage.put_bytes(f"manifests/date={logical_date}/{run_id}.json", manifest_bytes)
+    storage.put_bytes(f"manifests/date={logical_date}/latest.json", manifest_bytes)
+    return manifest
+
+
