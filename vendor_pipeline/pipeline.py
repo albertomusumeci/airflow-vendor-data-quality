@@ -298,3 +298,16 @@ def run_ingestion(
     return manifest
 
 
+def backfill_partition(
+    storage,
+    logical_date: str,
+    seed: int = 42,
+    n_files: int = 200,
+    rows_per_file: int = 250,
+) -> dict:
+    """Restore one date partition from its raw files (replayable backfill)."""
+    started = time.perf_counter()
+    storage.delete(f"curated/date={logical_date}/records.csv")
+    manifest = run_ingestion(storage, logical_date, seed, n_files, rows_per_file)
+    manifest["backfill_seconds"] = round(time.perf_counter() - started, 3)
+    return manifest
