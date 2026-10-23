@@ -106,3 +106,19 @@ def test_corruption_plan_shape():
     assert 0 < len(corrupted) < 40  # roughly 8 cannot be a fluke at n=200
 
 
+@pytest.mark.skipif(
+    not os.environ.get("VENDOR_TEST_S3_ENDPOINT"),
+    reason="set VENDOR_TEST_S3_ENDPOINT (e.g. LocalStack) to run the S3 smoke test",
+)
+def test_s3_roundtrip():
+    from vendor_pipeline.pipeline import S3Storage
+
+    storage = S3Storage(
+        "vendor-raw",
+        region=os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
+        endpoint_url=os.environ["VENDOR_TEST_S3_ENDPOINT"],
+    )
+    storage.put_bytes("smoke/probe.txt", b"ok")
+    assert storage.get_bytes("smoke/probe.txt") == b"ok"
+    storage.delete("smoke/probe.txt")
+    assert storage.list_keys("smoke/") == []
