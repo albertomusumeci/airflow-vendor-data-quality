@@ -18,9 +18,10 @@ services:
       dockerfile: Dockerfile
     environment:
       AIRFLOW__CORE__EXECUTOR: SequentialExecutor
-      AIRFLOW__CORE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+      AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.session,airflow.api.auth.backend.basic_auth
       PYTHONPATH: /opt/airflow
       VENDOR_STORAGE: s3
       VENDOR_S3_BUCKET: vendor-raw
@@ -37,4 +38,4 @@ services:
     depends_on:
       localstack:
         condition: service_started
-    command: bash -c "airflow db migrate && airflow webserver & airflow scheduler"
+    command: bash -c "airflow db migrate; airflow users create --username admin --password admin --firstname Admin --lastname User --role Admin --email admin@example.com || true; airflow webserver & airflow scheduler"
