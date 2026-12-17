@@ -1,8 +1,37 @@
+# --- Secrets & credentials (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+credentials.*
+.aws/
+*secret*
+airflow.cfg
+
+# --- Python ---
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+build/
+dist/
 .pytest_cache/
+
+# --- Runtime data (generated partitions, benchmark scratch, DB, logs) ---
 data/
 data-benchmark/
 logs/
 airflow.db
+*.log
+
+# --- OS / editor ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
