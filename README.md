@@ -9,9 +9,9 @@
 [![Tests](https://img.shields.io/badge/tests-7_passed_by_default-brightgreen)](tests/test_pipeline.py)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-![Airflow Graph view: generate_files → ingest_and_validate → publish_quality_report, all green](docs/images/airflow-graph-view.jpg)
+![Airflow Web UI Graph and Grid views of a successful vendor ingestion run](docs/images/airflow-ui-overview.png)
 
-*The DAG in the Airflow Web UI (Graph view): three tasks, two dependencies, one successful run, trigger it yourself in 2 minutes with the [Docker quickstart](#quickstart-a-visual-airflow--localstack-in-docker-recommended).*
+*Real Airflow Web UI screenshots of the same run: Graph view (task flow) and Grid view (run history and duration). Trigger it yourself in 2 minutes with the [Docker quickstart](#quickstart-a-visual-airflow--localstack-in-docker-recommended).*
 
 ---
 
