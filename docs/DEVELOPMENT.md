@@ -46,7 +46,7 @@ is shown, stop and check the "Common errors" section near the end.
 | Curated rows | 46,000 |
 | Backfill restore | 0.207 s, identical curated SHA256 |
 | Airflow in Docker | 3/3 tasks SUCCESS, 220 objects in S3 |
-| Airflow Web UI | manual run success in 14 s, Grid + Graph views green (http://localhost:8080, demo login `admin`/`admin`) |
+| Airflow Web UI | manual run success in 14 s, Grid + Graph views green (http://localhost:8080, sign in with the user configured in `.env`) |
 | Tests | 7 passed, 1 skipped (S3 smoke test is opt-in) |
 
 ## Words you will meet (glossary)
@@ -61,8 +61,8 @@ is shown, stop and check the "Common errors" section near the end.
 | Object storage / S3 / bucket / key | AWS S3 stores *objects* (files) in named containers called *buckets*, addressed by *keys* (the "path" inside the bucket, e.g. `raw/date=2026-01-15/vendor_a_..._part000.csv`). It is not a folder tree like your disk, even though keys look like paths. |
 | LocalStack | A free local emulator of AWS APIs (here: S3). Same boto3 calls, your machine, no cloud bill. |
 | Apache Airflow | The standard open-source **orchestrator**: it schedules workflows, runs their steps in order, retries failures, and shows a web UI with run history. |
-| DAG | "Directed Acyclic Graph" — Airflow's name for one workflow: a set of tasks with dependencies (arrows), no cycles. Our `vendor_ingestion` DAG has 3 tasks in a line. |
-| Web UI / Grid view / Graph view | Airflow ships a browser UI (here `http://localhost:8080`). The **Grid view** is a matrix: one row per task, one column per run, each cell coloured by state (green = success) — the fastest way to see "did every task pass?". The **Graph view** draws the tasks as boxes with arrows for dependencies (`generate_files >> ingest_and_validate >> publish_quality_report`) — the fastest way to see *how they connect*. Same run, two questions. |
+| DAG | "Directed Acyclic Graph", Airflow's name for one workflow: a set of tasks with dependencies (arrows), no cycles. Our `vendor_ingestion` DAG has 3 tasks in a line. |
+| Web UI / Grid view / Graph view | Airflow ships a browser UI (here `http://localhost:8080`). The **Grid view** is a matrix: one row per task, one column per run, each cell coloured by state (green = success), the fastest way to see "did every task pass?". The **Graph view** draws the tasks as boxes with arrows for dependencies (`generate_files >> ingest_and_validate >> publish_quality_report`), the fastest way to see *how they connect*. Same run, two questions. |
 | Task / operator | One step of a DAG. `PythonOperator` = "run this Python function". |
 | Scheduler / executor | The scheduler decides *when* tasks run; the executor decides *where* (this process, another process, a container…). Demo mode here: SequentialExecutor (one task at a time) on SQLite. |
 | Validation | Automated checks on each file before trusting it: header equals the schema, enough rows, no duplicate ids, positive amounts, allowed currencies, dates equal to the partition date. |
@@ -72,7 +72,7 @@ is shown, stop and check the "Common errors" section near the end.
 | SHA256 hash | A fingerprint of bytes: same content → same hash, any change → completely different hash. Comparing hashes proves two outputs are byte-identical. |
 | Idempotent | Running it twice gives the same result as running it once. Our per-date runs are idempotent because outputs are rewritten deterministically from the same raw files. |
 | Backfill | Re-running history: rebuilding a past date's partition from its raw inputs, e.g. after a bug fix or an accidental deletion. |
-| Seed / deterministic | A seed fixes the random generator's start point, so "random" synthetic data is exactly reproducible — essential for tests and honest benchmarks. |
+| Seed / deterministic | A seed fixes the random generator's start point, so "random" synthetic data is exactly reproducible, essential for tests and honest benchmarks. |
 | Precision / recall | Detection quality. Of the files we flagged, how many were truly corrupted (precision); of the truly corrupted files, how many we caught (recall). TP/FP/FN = true positives / false positives / false negatives. |
 | Docker / image / container | Docker packages an app plus its environment into an *image* (a template) and runs it as an isolated *container*. Compose describes several containers so `docker compose up` starts the whole system at once. |
 | Virtual environment (venv) | An isolated Python installation inside the project folder, so dependencies here don't pollute (or break) your system Python. |
@@ -98,7 +98,7 @@ vendors ──CSV files──▶ raw/ ──▶ Airflow DAG ──▶ validate �
 - **LocalStack instead of real AWS** because the boto3 code path is
   identical, the cost is zero, and nothing leaves the machine.
 - **A stdlib-only Python core** (`vendor_pipeline/pipeline.py`) because the
-  logic — generate, validate, quarantine, publish, backfill — must be
+  logic, generate, validate, quarantine, publish, backfill, must be
   unit-testable in seconds without Docker or Airflow running. Airflow is a
   thin scheduling shell over this core; the CLI uses the same functions.
 - **Seeded synthetic corruption** because you cannot claim a detector
@@ -107,13 +107,13 @@ vendors ──CSV files──▶ raw/ ──▶ Airflow DAG ──▶ validate �
 
 ## Prerequisites (what each one is, and why you need it)
 
-1. **Docker Desktop** — runs the Airflow and LocalStack containers. Check:
+1. **Docker Desktop**, runs the Airflow and LocalStack containers. Check:
    `docker ps` should list containers (or nothing) instead of an error.
    If it errors with a pipe/daemon message, start Docker Desktop and wait
    until the whale icon stops animating.
-2. **Python 3.12+** — runs the core locally and the tests. Check:
+2. **Python 3.12+**, runs the core locally and the tests. Check:
    `python --version`.
-3. **Git** (optional) — versions the folder. Check: `git --version`.
+3. **Git** (optional), versions the folder. Check: `git --version`.
 
 No cloud account, no paid services, no API keys anywhere in this guide.
 
@@ -142,8 +142,8 @@ gap-airflow-vendor-data-ingestion-and-quality-pipeline/
 ```
 
 The storage abstraction is the key design decision: `LocalStorage` (disk
-paths) and `S3Storage` (boto3) expose the same four verbs —
-`list_keys`, `get_bytes`, `put_bytes`, `delete` — and every function above
+paths) and `S3Storage` (boto3) expose the same four verbs ,
+`list_keys`, `get_bytes`, `put_bytes`, `delete`, and every function above
 them is storage-agnostic. That is why the identical code paths run in
 pytest (disk), in the CLI (disk or S3), and inside Airflow (S3/LocalStack).
 
@@ -156,7 +156,7 @@ ground truth.
 `corruption_plan(seed, n_files)` assigns each file a fate with a fixed
 random sequence: 92% good, then `bad_schema` (wrong header), `ragged`
 (a row with a missing field), `dup_ids` (a repeated transaction id),
-`stale_date` (rows dated the previous day), `negative_amount` — weights
+`stale_date` (rows dated the previous day), `negative_amount`, weights
 2/2/2/1/1, i.e. about 8% corrupted. `generate_partition` writes CSVs to
 `raw/date=<day>/…_partNNN.csv` (250 rows each, currencies EUR/USD/GBP/CHF)
 and returns the ground-truth map. Same seed → byte-identical files; the
@@ -184,7 +184,7 @@ with their reasons and SHA256, merges good rows into
 writes `manifests/date=<day>/<run_id>.json` plus `latest.json`: counts,
 quarantine details, curated hash, storage backend, duration. Re-running
 the same date re-reads the same raw files and rewrites the same curated
-bytes — that idempotency is what makes backfills safe.
+bytes, that idempotency is what makes backfills safe.
 
 `backfill_partition` deletes the curated output for one date and replays
 ingestion from its raw files. Unaffected partitions are never touched.
@@ -231,7 +231,7 @@ times a backfill and checks the hash. Measured on this machine:
 
 Results: generation 0.298 s; ingestion 0.956 s (**209 files/s,
 52,301 rows/s**); 16 corrupted files (bad_schema 4, ragged 4, dup_ids 2,
-stale_date 2, negative_amount 4) all blocked — TP 16, FP 0, FN 0;
+stale_date 2, negative_amount 4) all blocked, TP 16, FP 0, FN 0;
 46,000 curated rows; curated SHA256
 `af7c9d694991e7a890b43658f8725019941163308af001c874063e09ce3ee346`;
 backfill 0.207 s with identical hash.
@@ -247,8 +247,8 @@ Why Docker here: Airflow's pinned Python/library matrix is painful to
 reproduce on a host, and containers make the demo reproducible anywhere.
 The compose file defines two services:
 
-- `localstack` — S3 emulator on port 4566, service `s3` only.
-- `airflow` — image built from `apache/airflow:2.10.5` + boto3, mounting
+- `localstack`, S3 emulator on port 4566, service `s3` only.
+- `airflow`, image built from `apache/airflow:2.10.5` + boto3, mounting
   `./dags`, `./vendor_pipeline`, and `./data`; environment points it at
   SQLite + SequentialExecutor (correct pairing: SQLite does not support
   LocalExecutor), `VENDOR_STORAGE=s3`, bucket `vendor-raw`, endpoint
@@ -262,17 +262,17 @@ docker compose run --rm airflow bash -c "airflow db migrate && airflow tasks tes
 docker compose exec -T localstack awslocal s3 ls --recursive s3://vendor-raw
 ```
 
-`airflow tasks test` runs one task immediately without the scheduler —
+`airflow tasks test` runs one task immediately without the scheduler ,
 perfect for verifying a DAG by hand. Verified result: all three tasks
 SUCCESS; the report task printed 16 quarantined files with reasons
 (bad_schema, duplicate_txn_id, invalid_amount, ragged_row,
 stale_or_future_date) and 46,000 curated rows. The bucket held **220
 objects** = 200 raw + 16 quarantine + 1 curated + 2 manifests + 1 report.
 
-Now run it the way Airflow is meant to be watched — in the browser. The
+Now run it the way Airflow is meant to be watched, in the browser. The
 long-lived mode below starts LocalStack, the scheduler (decides *when*
-tasks run), and the webserver (the visual UI), and creates a demo login
-user (`admin` / `admin`, demo only — never reuse it outside your machine).
+tasks run), and the webserver (the visual UI), and creates the admin login user from `AIRFLOW_ADMIN_USERNAME` and `AIRFLOW_ADMIN_PASSWORD`
+in your local `.env` when both are set.
 This is the mode to use when you want to *see* the pipeline, not just test
 individual tasks:
 
@@ -280,13 +280,13 @@ individual tasks:
 docker compose up -d
 ```
 
-Open http://localhost:8080, sign in as `admin` / `admin`, and click the
+Open http://localhost:8080, sign in with the user configured in `.env`, and click the
 `vendor_ingestion` DAG. You get two complementary views of the same run:
 
 - **Grid view** (the DAG page you land on): rows = tasks
   (`generate_files`, `ingest_and_validate`, `publish_quality_report`),
   columns = runs, cells coloured by state. Green squares = success.
-  This answers *"did everything pass, and how long did it take?"* —
+  This answers *"did everything pass, and how long did it take?"* ,
   the Details panel also summarises total runs, run duration, and task
   count.
 - **Graph view** (the `Graph` tab): the three tasks as boxes joined by
@@ -304,38 +304,40 @@ manual UI/API-triggered run (`manual__2026-12-17T16:31:39+00:00`)
 finished **success** in 14 seconds with all three tasks green in both
 Grid and Graph views, and the bucket again held 220 objects including
 `reports/date=2026-01-15/quality_report.json`. Headless `tasks test`
-proves the *logic*; the UI run proves the *orchestration* — scheduler,
+proves the *logic*; the UI run proves the *orchestration*, scheduler,
 webserver, and DAG wiring together, which is the whole point of Airflow.
 
 ## Step 8: Common errors and fixes
 
-- **`docker ps` cannot connect to the daemon** — Docker Desktop is not
+- **`docker ps` cannot connect to the daemon**, Docker Desktop is not
   running. Start it and wait for the engine to be ready, then retry.
 - **`airflow db migrate` complains SQLite cannot be used with the
-  LocalExecutor** — correct: pair SQLite with SequentialExecutor (as in
+  LocalExecutor**, correct: pair SQLite with SequentialExecutor (as in
   the compose file), or use Postgres for real deployments.
-- **`NoSuchBucket` from S3 calls** — create the bucket first:
+- **`NoSuchBucket` from S3 calls**, create the bucket first:
   `docker compose exec -T localstack awslocal s3 mb s3://vendor-raw`.
-- **Task fails to import `vendor_pipeline`** — the package must be on
+- **Task fails to import `vendor_pipeline`**, the package must be on
   `PYTHONPATH` (compose sets `PYTHONPATH=/opt/airflow` and mounts the
   folder); locally, run commands from the repo root.
-- **Port 4566 or 8080 already in use** — stop the conflicting service or
+- **Port 4566 or 8080 already in use**, stop the conflicting service or
   change the host side of the port mapping in `docker-compose.yml`.
-- **Tests show 1 skipped** — expected: the S3 round-trip test is opt-in
-  via `VENDOR_TEST_S3_ENDPOINT`; the Docker run in Step 7 covers S3.
-- **Login to http://localhost:8080 fails** — the demo user is created by
-  the container startup command (`airflow users create ... || true`, so a
-  restart with an existing database does not crash). Check with
-  `docker compose exec -T airflow airflow users list`; if `admin` is
-  missing, recreate the service (`docker compose up -d airflow`) so the
-  startup command runs again. Demo credentials only: `admin` / `admin`.
-- **REST API returns 401 Unauthorized** — the API needs the basic-auth
+- **1 test skipped**, expected by design: `test_s3_roundtrip` is opt-in
+  and only runs when `VENDOR_TEST_S3_ENDPOINT` is set; the Docker run in
+  Step 7 covers the S3 path.
+- **Login to http://localhost:8080 fails**, the admin user is created by
+  the container startup command only when `AIRFLOW_ADMIN_USERNAME` and
+  `AIRFLOW_ADMIN_PASSWORD` are set in your local `.env` (creation is
+  skipped otherwise, and ignored if the user already exists). Check with
+  `docker compose exec -T airflow airflow users list`; if your configured
+  user is missing, set both variables in `.env` and recreate the service
+  (`docker compose up -d airflow`) so the startup command runs again.
+- **REST API returns 401 Unauthorized**, the API needs the basic-auth
   backend in addition to the browser-session backend:
   `AIRFLOW__API__AUTH_BACKENDS: airflow.api.auth.backend.session,airflow.api.auth.backend.basic_auth`
   (already set in the compose file; on Windows prefer a JSON file body
   with `curl.exe -d @file.json` over inline JSON, which PowerShell quoting
   tends to mangle).
-- **Deprecation warning about `sql_alchemy_conn`** — in Airflow 2.10 the
+- **Deprecation warning about `sql_alchemy_conn`**, in Airflow 2.10 the
   key moved from `[core]` to `[database]`; this compose file uses
   `AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`. The warning is harmless but the
   new key is the correct one.
@@ -359,8 +361,8 @@ webserver, and DAG wiring together, which is the whole point of Airflow.
 
 - Push the repository to GitHub so the included Actions workflow
   (pytest + benchmark smoke) runs publicly.
-- Point `VENDOR_STORAGE=s3` at a real AWS bucket — the boto3 path is
-  identical to the LocalStack one verified here — and move Airflow to
+- Point `VENDOR_STORAGE=s3` at a real AWS bucket, the boto3 path is
+  identical to the LocalStack one verified here, and move Airflow to
   Postgres + a scalable executor for concurrent execution.
 - Late-arriving files: today a stale-dated file is quarantined (safe
   default). A reopening policy per partition is the natural next feature.
@@ -425,7 +427,7 @@ MIN_ROWS_PER_FILE = 100
 ```
 
 Why module-level constants: the schema is a contract shared by the
-generator (writer), the validator (reader), and the curated publisher —
+generator (writer), the validator (reader), and the curated publisher ,
 one definition, three consumers, no stringly-typed drift.
 
 Now the two storage backends. They must expose identical methods with
@@ -512,7 +514,7 @@ Why the lazy `import boto3` inside `__init__`: the local backend and the
 whole test suite must work on a bare stdlib install; boto3 is only loaded
 when S3 is actually selected. Why a paginator: S3 lists at most 1,000 keys
 per call, so `list_objects_v2` without pagination silently truncates big
-partitions. `make_storage` is the single factory the CLI and DAG call —
+partitions. `make_storage` is the single factory the CLI and DAG call ,
 one place decides local-vs-S3.
 
 **Checkpoint R1:**
@@ -542,7 +544,7 @@ def _previous_day(logical_date: str) -> str:
     return (date.fromisoformat(logical_date) - timedelta(days=1)).isoformat()
 ```
 
-Notice the plan depends **only on (seed, n_files)** — not on rows per file
+Notice the plan depends **only on (seed, n_files)**, not on rows per file
 or row content. That separation is deliberate: changing file sizes later
 never changes which files are corrupted, so benchmarks stay comparable.
 Weights 92/2/2/2/1/1 give roughly 8% corruption, split across the five
@@ -595,7 +597,7 @@ Decisions to notice: a *second* RNG (`seed ^ 0x5EED`) generates row
 content, keeping the corruption plan independent of it; corruption is
 injected at fixed row positions (row 10, first 5 rows) so failures are
 reproducible and debuggable; `io.StringIO` + `csv.writer` builds the file
-in memory — files are small, and one `put_bytes` per file matches how the
+in memory, files are small, and one `put_bytes` per file matches how the
 S3 backend will be used later. The returned `ground_truth` dict is the
 answer key every later evaluation is scored against.
 
@@ -608,7 +610,7 @@ bad_schema 4, ragged 4, dup_ids 2, stale_date 2, negative_amount 4
 
 **Why a pure function of bytes:** validation must be testable without
 storage, and reusable on files from disk, S3, or Airflow. It returns
-`(ok, reasons, rows)` — reasons are a stable, sorted vocabulary because
+`(ok, reasons, rows)`, reasons are a stable, sorted vocabulary because
 they end up recorded in manifests and compared across runs.
 
 ```python
@@ -655,7 +657,7 @@ reasons are collected instead of failing fast: a manifest that says only
 "bad" is useless for triage, one that lists every violation is actionable.
 Second, `continue` after a ragged row: unpacking a 4-field row into 5
 names would crash, and a malformed row has no trustworthy fields anyway.
-Third, the freshly parsed rows are returned even for bad files — the
+Third, the freshly parsed rows are returned even for bad files, the
 ingestion step later recounts quarantined rows from this return value
 instead of re-reading files (see R5 for the one place it re-reads anyway).
 
@@ -683,7 +685,7 @@ def evaluate_detection(
 ```
 
 Why sets: quarantined keys and corrupted keys are both sets of object
-keys; TP/FP/FN fall out of one intersection and two differences — no
+keys; TP/FP/FN fall out of one intersection and two differences, no
 loops, no ambiguity about double counting. The `else 1.0` guards define
 the vacuous cases (nothing flagged / nothing corrupted) as perfect
 scores instead of crashing on division by zero; the R2 checkpoint above
@@ -757,13 +759,13 @@ Why each phase exists:
    output while preserving them verbatim (evidence for the vendor) with
    reasons and hash.
 3. **Global dedupe by `txn_id` with `setdefault`** (first writer wins)
-   plus **sorted output** makes the curated file byte-deterministic —
+   plus **sorted output** makes the curated file byte-deterministic ,
    which is exactly what makes the SHA256 in the manifest meaningful and
    backfills verifiable.
 4. **Manifest last** (after curated is written) means a crashed run never
    leaves a "latest" pointer describing output that does not exist.
    The manifest's `duplicates_dropped` is computed as
-   `rows_total − quarantined_rows − rows_curated`; quarantined rows are
+   `rows_total, quarantined_rows, rows_curated`; quarantined rows are
    recounted by re-validating quarantined files because `run_ingestion`
    deliberately does not retain per-file row lists for bad files
    (memory stays flat; the recount is one extra pass over ≤8% of files).
@@ -791,7 +793,7 @@ def backfill_partition(storage, logical_date, seed=42, n_files=200, rows_per_fil
 Why delete first: if the replay crashed halfway, an absent curated file
 is an honest signal; a stale one would masquerade as success. Why it is
 safe: raw files are immutable inputs and `run_ingestion` is
-deterministic, so the rebuilt partition is byte-identical — the benchmark
+deterministic, so the rebuilt partition is byte-identical, the benchmark
 asserts hash equality, and the measured restore took 0.207 s.
 
 ### R7: The CLI: a thin shell that only wires arguments to core calls
@@ -807,8 +809,8 @@ def _storage(args):
 ```
 
 `main()` builds two subcommands (`run`, `backfill`) sharing one argument
-block (loop over both names), parses, picks the core function, then —
-importantly — reconstructs ground truth by re-deriving
+block (loop over both names), parses, picks the core function, then ,
+importantly, reconstructs ground truth by re-deriving
 `corruption_plan(seed, files)` and zipping it with the *sorted* raw keys,
 scores detection, injects it into the printed manifest, and prints JSON.
 Notice the design rule: **the CLI contains zero business logic**; it only
@@ -820,22 +822,22 @@ prints the manifest including `"detection": {"precision": 1.0, "recall": 1.0, ..
 
 ### R8: Tests: each test is a claim about one function
 
-Write tests *after* the core exists, one per guarantee from R2–R6; the
+Write tests *after* the core exists, one per guarantee from R2, R6; the
 suite uses only the public API (black-box), with `tmp_path` fixtures so
 tests never share state:
 
-- `test_generation_is_deterministic` — same seed, two folders, identical bytes.
-- `test_validate_catches_each_corruption_kind` — every seeded kind is
+- `test_generation_is_deterministic`, same seed, two folders, identical bytes.
+- `test_validate_catches_each_corruption_kind`, every seeded kind is
   rejected; a good file passes with 250 rows.
-- `test_validate_rejects_bad_header_and_short_file` — pins the exact
+- `test_validate_rejects_bad_header_and_short_file`, pins the exact
   reason vocabulary (`bad_schema`, `too_few_rows`).
-- `test_run_ingestion_quarantines_and_publishes` — counts, curated rows,
+- `test_run_ingestion_quarantines_and_publishes`, counts, curated rows,
   precision/recall 1.0, object layout (curated/quarantine/manifests).
-- `test_run_is_idempotent_per_partition` — same SHA256 on re-run.
-- `test_backfill_restores_partition_hash` — delete + replay ⇒ same hash.
-- `test_corruption_plan_shape` — plan length and a sane corruption count
+- `test_run_is_idempotent_per_partition`, same SHA256 on re-run.
+- `test_backfill_restores_partition_hash`, delete + replay ⇒ same hash.
+- `test_corruption_plan_shape`, plan length and a sane corruption count
   (guards the weights against accidental edits).
-- `test_s3_roundtrip` — skipped unless `VENDOR_TEST_S3_ENDPOINT` is set;
+- `test_s3_roundtrip`, skipped unless `VENDOR_TEST_S3_ENDPOINT` is set;
   put/get/delete against LocalStack or AWS.
 
 **Checkpoint R8:** `pytest tests -q` → `7 passed, 1 skipped`.
@@ -845,7 +847,7 @@ tests never share state:
 `scripts/benchmark.py` is deliberately boring: wipe `data-benchmark/`,
 time generation, time `run_ingestion`, score detection against the
 generator's ground-truth return value, time `backfill_partition`, verify
-hash equality, print one JSON object. Boring is the point — a benchmark
+hash equality, print one JSON object. Boring is the point, a benchmark
 you cannot eyeball line-by-line is a benchmark nobody should quote. The
 numbers it printed are the table above (0.298 s generation,
 0.956 s ingestion, 0.207 s backfill, TP 16 / FP 0 / FN 0).
@@ -876,11 +878,11 @@ Two helpers carry all the Airflow-specific knowledge. `_storage` reads
 configuration from environment because containers are configured by env,
 not code edits. `_logical_date` prefers an explicit `logical_date` in the
 trigger conf (that is what makes manual backfills addressable) and falls
-back to the run's logical date — the date a scheduled run is *for*, which
+back to the run's logical date, the date a scheduled run is *for*, which
 is not necessarily today.
 
 The three tasks are one-liners over the core: `generate_files` (skips if
-the partition exists — same generate-if-absent rule as R5),
+the partition exists, same generate-if-absent rule as R5),
 `ingest_and_validate` (returns the manifest, printed as a summary), and
 `publish_quality_report` (reads `latest.json`, rewrites it as a small
 human-facing report with an `alert` string when anything was quarantined).
@@ -889,10 +891,10 @@ Wiring is the idiomatic `generate >> ingest >> report`, and the DAG uses
 manually; a production daily schedule is a one-line change once the
 partition convention is stable.
 
-**Checkpoint R10:** the Docker `tasks test` chain from Step 7 — three
+**Checkpoint R10:** the Docker `tasks test` chain from Step 7, three
 SUCCESS tasks, report printed, 220 objects in the bucket; then the visual
-proof: `docker compose up -d`, log in at http://localhost:8080 as
-`admin` / `admin`, trigger `vendor_ingestion`, and confirm the run is
+proof: `docker compose up -d`, log in at http://localhost:8080 with the
+user configured in `.env`, trigger `vendor_ingestion`, and confirm the run is
 green in both Grid view (task × run matrix) and Graph view (three boxes,
 two arrows).
 
@@ -901,47 +903,47 @@ two arrows).
 `Dockerfile` (3 meaningful lines): pin `apache/airflow:2.10.5` (reproducible
 Python/library matrix instead of whatever `latest` becomes), switch to the
 unprivileged `airflow` user (containers should not run as root), add only
-`boto3` — the one dependency the core needs for S3.
+`boto3`, the one dependency the core needs for S3.
 
 `docker-compose.yml`, service by service:
 
-- `localstack` — image pinned, `SERVICES=s3` (only what we use starts),
+- `localstack`, image pinned, `SERVICES=s3` (only what we use starts),
   `DEFAULT_REGION=us-east-1` (must match the client's region), host port
   4566, and a healthcheck against `/_localstack/health` so dependent
   steps can wait for readiness instead of guessing.
-- `airflow` — `SequentialExecutor` + SQLite (`AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`,
-  the 2.10-correct key; the valid pairing for a single-node demo —
+- `airflow`, `SequentialExecutor` + SQLite (`AIRFLOW__DATABASE__SQL_ALCHEMY_CONN`,
+  the 2.10-correct key; the valid pairing for a single-node demo ,
   Postgres + Celery/Kubernetes executors are the production upgrade path),
   examples off (faster, cleaner UI),
   `DAGS_ARE_PAUSED_AT_CREATION=false` (our DAG is triggerable immediately),
   `AIRFLOW__API__AUTH_BACKENDS=...session,...basic_auth` (session for the
   browser UI login, basic_auth so the REST API can trigger runs with the
-  same demo credentials), `PYTHONPATH=/opt/airflow` (so `vendor_pipeline`
+  the same configured user), `PYTHONPATH=/opt/airflow` (so `vendor_pipeline`
   imports resolve), volumes mounting `dags/`, `vendor_pipeline/`, and
   `data/` (code is bind-mounted for development; data persists on the
   host), port 8080 for the web UI, and `VENDOR_STORAGE=s3` +
-  `AWS_ENDPOINT_URL=http://localstack:4566` with dummy credentials
-  LocalStack accepts.
-- Default command `airflow db migrate; airflow users create --username
-  admin ... || true; airflow webserver & airflow scheduler` — migrate
-  first (schema), create the demo UI user (ignored if it already exists),
-  then serve + schedule in background/foreground.
+  `AWS_ENDPOINT_URL=http://localstack:4566`; AWS credentials come from
+  your `.env` (any local-only values LocalStack accepts).
+- Default command `airflow db migrate; if [ -n "$AIRFLOW_ADMIN_USERNAME" ] && [ -n "$AIRFLOW_ADMIN_PASSWORD" ]; then airflow users create ... || true; fi; airflow webserver & airflow scheduler`,
+  migrate first (schema), create the configured UI user when both env
+  variables are set (ignored if it already exists), then serve + schedule
+  in background/foreground.
 
 ### Final checklist: the whole program, in writing order
 
 1. Constants (schema, currencies, vendors, corruption kinds, row floor).
-2. `LocalStorage`, `S3Storage`, `make_storage` — checkpoint: put/get/list round-trip.
-3. `corruption_plan`, `_previous_day`, `generate_partition` — checkpoint: 200 keys, 16 corrupted at seed 42.
-4. `validate_csv` — checkpoint: every seeded kind rejected, good file passes.
-5. `evaluate_detection`, `_sha256` — checkpoint: TP/FP/FN on R2's output.
-6. `run_ingestion` (generate-if-absent → validate → quarantine → curated → manifest) — checkpoint: 184/16 files, 46,000 rows, stable hash on re-run.
-7. `backfill_partition` — checkpoint: identical hash after delete + replay.
-8. `cli.py` (`run`/`backfill`, detection printed) — checkpoint: manifest JSON with precision/recall 1.0.
-9. `tests/test_pipeline.py` — checkpoint: 7 passed, 1 skipped.
-10. `scripts/benchmark.py` — checkpoint: one JSON object with the numbers above.
-11. `dags/vendor_ingestion_dag.py` — checkpoint: `tasks test` ×3 SUCCESS in Docker, plus a triggered run that is green in the Web UI Grid and Graph views.
-12. `Dockerfile` + `docker-compose.yml` — checkpoint: 220 objects in `vendor-raw`, report readable in S3, UI login (`admin`/`admin`) works at http://localhost:8080.
+2. `LocalStorage`, `S3Storage`, `make_storage`, checkpoint: put/get/list round-trip.
+3. `corruption_plan`, `_previous_day`, `generate_partition`, checkpoint: 200 keys, 16 corrupted at seed 42.
+4. `validate_csv`, checkpoint: every seeded kind rejected, good file passes.
+5. `evaluate_detection`, `_sha256`, checkpoint: TP/FP/FN on R2's output.
+6. `run_ingestion` (generate-if-absent → validate → quarantine → curated → manifest), checkpoint: 184/16 files, 46,000 rows, stable hash on re-run.
+7. `backfill_partition`, checkpoint: identical hash after delete + replay.
+8. `cli.py` (`run`/`backfill`, detection printed), checkpoint: manifest JSON with precision/recall 1.0.
+9. `tests/test_pipeline.py`, checkpoint: 7 passed by default, 1 opt-in S3 test skipped (no endpoint set).
+10. `scripts/benchmark.py`, checkpoint: one JSON object with the numbers above.
+11. `dags/vendor_ingestion_dag.py`, checkpoint: `tasks test` ×3 SUCCESS in Docker, plus a triggered run that is green in the Web UI Grid and Graph views.
+12. `Dockerfile` + `docker-compose.yml`, checkpoint: 220 objects in `vendor-raw`, report readable in S3, UI login with the user configured in `.env` works at http://localhost:8080.
 
 If you can tick every box from an empty folder, you don't just have this
-pipeline — you understand it well enough to change it, which is the whole
+pipeline, you understand it well enough to change it, which is the whole
 point of this guide.
